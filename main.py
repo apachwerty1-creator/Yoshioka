@@ -1,8 +1,6 @@
 import os
 import threading
-
-import certifi
-os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+import traceback
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -14,14 +12,42 @@ from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 
-from yoshioka_core import Yoshioka, APP_NAME, VERSION
-from yoshioka_android import AndroidPlatform
+IMPORT_ERROR = None
+try:
+    import certifi
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+    from yoshioka_core import Yoshioka, APP_NAME, VERSION
+    from yoshioka_android import AndroidPlatform
+except Exception:
+    IMPORT_ERROR = traceback.format_exc()
+    APP_NAME = "Ёсиока"
+    VERSION = "?"
+
+
+def error_screen(text):
+    scroll = ScrollView()
+    label = Label(
+        text="ОШИБКА ЗАПУСКА:\n\n" + text,
+        size_hint_y=None, halign="left", valign="top", font_size="12sp",
+    )
+    label.bind(width=lambda i, w: setattr(i, "text_size", (w, None)))
+    label.bind(texture_size=lambda i, s: setattr(i, "height", s[1]))
+    scroll.add_widget(label)
+    return scroll
 
 
 class YoshiokaApp(App):
     title = "Yoshioka"
 
     def build(self):
+        if IMPORT_ERROR:
+            return error_screen(IMPORT_ERROR)
+        try:
+            return self.build_ui()
+        except Exception:
+            return error_screen(traceback.format_exc())
+
+    def build_ui(self):
         Window.softinput_mode = "below_target"
         self.platform = AndroidPlatform(self.user_data_dir)
         self.bot = Yoshioka(self.platform)
@@ -76,7 +102,10 @@ class YoshiokaApp(App):
         threading.Thread(target=self.work, args=(text,), daemon=True).start()
 
     def work(self, text):
-        answer, should_exit = self.bot.handle(text)
+        try:
+            answer, should_exit = self.bot.handle(text)
+        except Exception:
+            answer, should_exit = "Ошибка: " + traceback.format_exc()[-400:], False
         Clock.schedule_once(lambda dt: self.show(answer, should_exit))
 
     def show(self, answer, should_exit):
