@@ -18,7 +18,14 @@ jobs:
       - name: Install buildozer
         run: pip install --upgrade buildozer "cython==0.29.36"
       - name: Build APK
-        run: buildozer -v android debug
+        shell: bash
+        run: buildozer -v android debug 2>&1 | tee build.log
+      - name: Show error
+        if: failure()
+        run: |
+          grep -n -A30 "What went wrong" build.log | head -80 || true
+          echo "=========="
+          grep -n -E "FAILURE|Could not|error:|Exception" build.log | tail -30 || true
       - uses: actions/upload-artifact@v4
         with:
           name: yoshioka-apk
