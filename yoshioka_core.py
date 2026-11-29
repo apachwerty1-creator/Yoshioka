@@ -3,9 +3,16 @@
 приходит через объект platform."""
 import json
 import re
+import ssl
 import time
 import urllib.error
 import urllib.request
+
+try:
+    import certifi
+    SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
+except Exception:
+    SSL_CONTEXT = ssl.create_default_context()
 
 APP_NAME = "Ёсиока"
 VERSION = "0.7"
@@ -228,7 +235,9 @@ class Yoshioka:
             )
 
             try:
-                with urllib.request.urlopen(request, timeout=30) as response:
+                with urllib.request.urlopen(
+                    request, timeout=30, context=SSL_CONTEXT
+                ) as response:
                     result = json.loads(response.read().decode("utf-8"))
 
                 parts = result["candidates"][0]["content"]["parts"]
@@ -291,4 +300,4 @@ class Yoshioka:
         if app:
             return self._launch_app(*app), False
 
-        return self._ask_gemini(user_text), False
+        return self._ask_gemini(user_text), False 
