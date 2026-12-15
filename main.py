@@ -27,11 +27,20 @@ C = {
     'user':     (0.98, 0.90, 0.71, 1),
 }
 
-def asset_path(name):
-    """Ищем ресурс рядом с main.py (важно для APK)."""
+def asset_path(stem):
+    """Ищет картинку рядом с main.py среди нескольких расширений.
+    Так неважно, как именно назван файл: yoshioka.png, yoshioka.jpg
+    или даже yoshioka.png.jpg — найдётся любой."""
     base = os.path.dirname(os.path.abspath(__file__))
-    p = os.path.join(base, name)
-    return p if os.path.exists(p) else name
+    candidates = [
+        stem + '.png', stem + '.jpg', stem + '.jpeg',
+        stem + '.PNG', stem + '.JPG', stem + '.png.jpg',
+    ]
+    for c in candidates:
+        p = os.path.join(base, c)
+        if os.path.exists(p):
+            return p
+    return stem + '.png'  # fallback
 
 IMPORT_ERROR = None
 try:
@@ -103,7 +112,7 @@ class YoshiokaApp(App):
         header.bind(pos=lambda i, p: setattr(i.bg, 'pos', p))
         header.bind(size=lambda i, s: setattr(i.bg, 'size', s))
 
-        avatar = Image(source=asset_path('yoshioka.png'),
+        avatar = Image(source=asset_path('yoshioka'),
                        size_hint=(None, None), size=(dp(46), dp(46)),
                        allow_stretch=True, keep_ratio=True)
         with avatar.canvas.before:
