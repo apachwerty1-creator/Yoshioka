@@ -21,6 +21,10 @@ jobs:
           sudo apt-get install -y git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev
       - name: Install buildozer
         run: pip install --upgrade buildozer "cython==0.29.36"
+      - name: Install Android build-tools
+        run: |
+          export ANDROID_SDK_ROOT=$HOME/.buildozer/android/platform/android-sdk
+          $ANDROID_SDK_ROOT/tools/bin/sdkmanager "build-tools;34.0.0" "platforms;android-33"
       - name: Build APK
         shell: bash
         run: |
