@@ -23,8 +23,9 @@ jobs:
         run: pip install --upgrade buildozer "cython==0.29.36"
       - name: Install Android build-tools
         run: |
-          export ANDROID_SDK_ROOT=$HOME/.buildozer/android/platform/android-sdk
-          $ANDROID_SDK_ROOT/tools/bin/sdkmanager "build-tools;34.0.0" "platforms;android-33"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "build-tools;34.0.0" "platforms;android-33"
       - name: Build APK
         shell: bash
         run: |
