@@ -1,18 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Ёсиока 0.8 — единый main.py
-Ядро + Android-платформа + Kivy-интерфейс + консольный режим.
-
-Возможности:
-- Gemini API (ключ хранится отдельно, не в исходнике)
-- локальная память JSON
-- запуск Android-приложений
-- поиск контактов в телефонной книге Android
-- звонки через стандартную звонилку (ACTION_DIAL)
-- Android TTS
-- Kivy GUI на Android и консольный режим на ПК
-
-На ПК Android-функции заменяются безопасными заглушками.
+Ядро + Android-платформа + Kivy-интерфейс (акварельный UI) + консольный режим.
 """
 
 import json
@@ -46,7 +35,6 @@ BASE_PROMPT = (
     "Если не знаешь ответа, честно скажи об этом."
 )
 
-# Ключи словаря — варианты названий, значения — (отображаемое имя, Android package).
 APPS = {
     "майнкрафт": ("Minecraft", "com.mojang.minecraftpe"),
     "телеграм": ("Telegram", "org.telegram.messenger"),
@@ -100,15 +88,7 @@ CREATOR_QUESTIONS = (
     "кто тебя придумал", "кто твой создатель", "кто тебя написал",
 )
 
-# Необязательные контакты-резервы. Можно оставить пустым:
-# основной поиск выполняется по телефонной книге Android.
-CONTACTS = {
-    # "маме": "+992XXXXXXXXX",
-    # "папе": "+992XXXXXXXXX",
-}
-
-# Только ACTION_DIAL: открывает стандартную звонилку с номером.
-# Пользователь сам нажимает кнопку вызова.
+CONTACTS = {}
 AUTO_CALL = False
 
 
@@ -219,7 +199,6 @@ class Yoshioka:
         return f"Не удалось открыть {name}. Возможно, приложение не установлено."
 
     def _handle_call_command(self, text):
-        # Поддерживает: «Ёсиока, позвони маме», «позвони маме».
         command = text
         for wake in ("есиока ", "ёсиока ", "йошиока "):
             if command.startswith(wake):
@@ -234,13 +213,11 @@ class Yoshioka:
         if not requested:
             return "Кому позвонить?"
 
-        # Сначала проверяем резервные контакты, если они указаны.
         for key, phone in CONTACTS.items():
             if requested == key or requested in key or key in requested:
                 ok, result = self.platform.dial_number(phone)
                 return f"Открываю звонок: {key}." if ok else f"Не удалось открыть звонок: {result}"
 
-        # Затем ищем контакт в телефонной книге Android.
         matches = self.platform.find_contacts(requested)
         if not matches:
             return (
@@ -383,7 +360,6 @@ class DesktopPlatform:
         return False, "Запуск Android-приложений недоступен на ПК."
 
     def find_contacts(self, query):
-        # На ПК можно проверить логику звонка через CONTACTS.
         return []
 
     def dial_number(self, phone):
@@ -489,18 +465,16 @@ class AndroidPlatform:
             intent = package_manager.getLaunchIntentForPackage(package)
             if intent is None:
                 return False, f"Пакет {package} не найден."
-            intent.addFlags(0x10000000)  # FLAG_ACTIVITY_NEW_TASK
+            intent.addFlags(0x10000000)
             self.activity.startActivity(intent)
             return True, ""
         except Exception as error:
             return False, str(error)
 
     def find_contacts(self, query):
-        """Ищет совпадения по имени в телефонной книге Android."""
         cursor = None
         found = []
         try:
-            # Проверяем разрешение до обращения к контактам.
             from android.permissions import check_permission, Permission
             if not check_permission(Permission.READ_CONTACTS):
                 return []
@@ -551,7 +525,6 @@ class AndroidPlatform:
 
     def dial_number(self, phone):
         try:
-            # По умолчанию открывается звонилка. Вызов подтверждает пользователь.
             action = (
                 self.Intent.ACTION_CALL if AUTO_CALL
                 else self.Intent.ACTION_DIAL
@@ -596,119 +569,186 @@ def console_loop(bot, platform):
             break
 
 
-# ============================ KIVY GUI ============================
+# ============================ KIVY GUI (АКВАРЕЛЬНЫЙ UI) ============================
+
+def asset_path(stem):
+    """Ищет картинку рядом с main.py среди нескольких расширений."""
+    base = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        stem + '.png', stem + '.jpg', stem + '.jpeg',
+        stem + '.PNG', stem + '.JPG', stem + '.png.jpg',
+    ]
+    for c in candidates:
+        p = os.path.join(base, c)
+        if os.path.exists(p):
+            return p
+    return stem + '.png'
+
+
+C = {
+    'sky':      (0.84, 0.91, 0.95, 1),
+    'paper':    (0.96, 0.94, 0.90, 1),
+    'accent':   (0.88, 0.54, 0.24, 1),
+    'green':    (0.50, 0.68, 0.56, 1),
+    'ink':      (0.29, 0.25, 0.22, 1),
+    'ink_soft': (0.54, 0.49, 0.44, 1),
+    'bot':      (1.00, 0.99, 0.97, 1),
+    'user':     (0.98, 0.90, 0.71, 1),
+}
+
 
 def run_kivy(bot, platform):
     from kivy.app import App
     from kivy.clock import Clock
     from kivy.core.window import Window
+    from kivy.graphics import Color, RoundedRectangle
+    from kivy.metrics import dp
     from kivy.uix.boxlayout import BoxLayout
     from kivy.uix.button import Button
+    from kivy.uix.image import Image
     from kivy.uix.label import Label
     from kivy.uix.scrollview import ScrollView
     from kivy.uix.textinput import TextInput
+    from kivy.uix.widget import Widget
 
-    Window.clearcolor = (0.07, 0.08, 0.10, 1)
+    class Bubble(Label):
+        def __init__(self, text, is_user=False, **kw):
+            super().__init__(**kw)
+            self.text = text
+            self.size_hint_y = None
+            self.size_hint_x = None
+            self.halign = "right" if is_user else "left"
+            self.valign = "middle"
+            self.font_size = "14sp"
+            self.color = C['ink']
+            self.padding = [dp(12), dp(10)]
+            with self.canvas.before:
+                Color(*(C['user'] if is_user else C['bot']))
+                self.bg = RoundedRectangle(pos=self.pos, size=self.size,
+                                           radius=[dp(14)])
+            self.bind(pos=lambda i, p: setattr(i.bg, 'pos', p))
+            self.bind(size=lambda i, s: setattr(i.bg, 'size', s))
+            self.bind(width=lambda i, w: setattr(i, "text_size", (w - dp(24), None)))
+            self.bind(texture_size=lambda i, s: setattr(i, "height", s[1] + dp(20)))
 
     class YoshiokaApp(App):
         def build(self):
-            self.lines = []
-            root = BoxLayout(
-                orientation="vertical",
-                padding=8,
-                spacing=7,
-            )
+            Window.softinput_mode = "below_target"
+            Window.clearcolor = C['sky']
 
-            header = Label(
-                text=f"[b]{APP_NAME} {VERSION}[/b]",
-                markup=True,
-                size_hint_y=None,
-                height=42,
-                font_size=20,
-            )
-            root.add_widget(header)
+            root = BoxLayout(orientation="vertical", padding=0, spacing=0)
 
+            # Шапка
+            header = BoxLayout(size_hint_y=None, height=dp(64),
+                               padding=[dp(12), dp(8)], spacing=dp(10))
+            with header.canvas.before:
+                Color(*C['paper'])
+                header.bg = RoundedRectangle(pos=header.pos, size=header.size,
+                                              radius=[0, 0, dp(16), dp(16)])
+            header.bind(pos=lambda i, p: setattr(i.bg, 'pos', p))
+            header.bind(size=lambda i, s: setattr(i.bg, 'size', s))
+
+            avatar = Image(source=asset_path('yoshioka'),
+                           size_hint=(None, None), size=(dp(46), dp(46)),
+                           allow_stretch=True, keep_ratio=True)
+            with avatar.canvas.before:
+                Color(1, 1, 1, 1)
+                avatar.circle = RoundedRectangle(pos=avatar.pos, size=avatar.size,
+                                                 radius=[dp(23)])
+            avatar.bind(pos=lambda i, p: setattr(i.circle, 'pos', p))
+            avatar.bind(size=lambda i, s: setattr(i.circle, 'size', s))
+
+            tbox = BoxLayout(orientation="vertical")
+            tbox.add_widget(Label(text="Ёсиока", font_size="18sp", bold=True,
+                                  color=C['ink'], halign="left", valign="middle"))
+            tbox.add_widget(Label(text=f"онлайн · v{VERSION}", font_size="11sp",
+                                  color=C['ink_soft'], halign="left", valign="middle"))
+            header.add_widget(avatar)
+            header.add_widget(tbox)
+
+            # Чат
             self.scroll = ScrollView()
-            self.chat_label = Label(
-                text="",
-                size_hint_y=None,
-                halign="left",
-                valign="top",
-                markup=True,
-                font_size=16,
-            )
-            self.chat_label.bind(texture_size=self._update_label_size)
-            self.scroll.add_widget(self.chat_label)
+            self.chat_box = BoxLayout(orientation="vertical",
+                                      padding=[dp(8), dp(10)], spacing=dp(6),
+                                      size_hint_y=None)
+            self.chat_box.bind(minimum_height=self.chat_box.setter('height'))
+            self.scroll.add_widget(self.chat_box)
+
+            # Ввод
+            row = BoxLayout(size_hint_y=None, height=dp(56),
+                            padding=[dp(8), dp(6)], spacing=dp(6))
+            with row.canvas.before:
+                Color(*C['paper'])
+                row.bg = RoundedRectangle(pos=row.pos, size=row.size,
+                                          radius=[dp(16), dp(16), 0, 0])
+            row.bind(pos=lambda i, p: setattr(i.bg, 'pos', p))
+            row.bind(size=lambda i, s: setattr(i.bg, 'size', s))
+
+            self.input = TextInput(multiline=False, hint_text="Напиши Ёсиоке...",
+                                   font_size="14sp", background_color=C['paper'],
+                                   foreground_color=C['ink'], cursor_color=C['accent'],
+                                   hint_text_color=C['ink_soft'], padding=[dp(14), dp(10)])
+            self.input.bind(on_text_validate=lambda *_: self.on_send())
+            btn = Button(text="➤", font_size="22sp", bold=True,
+                         size_hint=(None, None), size=(dp(44), dp(44)),
+                         background_color=C['accent'], color=(1, 1, 1, 1))
+            btn.bind(on_release=lambda *_: self.on_send())
+            row.add_widget(self.input)
+            row.add_widget(btn)
+
+            root.add_widget(header)
             root.add_widget(self.scroll)
+            root.add_widget(row)
 
-            bottom = BoxLayout(
-                orientation="horizontal",
-                size_hint_y=None,
-                height=54,
-                spacing=5,
-            )
-            self.input = TextInput(
-                hint_text="Напиши Ёсиоке...",
-                multiline=False,
-                font_size=17,
-            )
-            self.input.bind(on_text_validate=self.send)
-
-            send_button = Button(
-                text="➤",
-                size_hint_x=None,
-                width=58,
-                font_size=22,
-            )
-            send_button.bind(on_press=self.send)
-
-            bottom.add_widget(self.input)
-            bottom.add_widget(send_button)
-            root.add_widget(bottom)
-
-            self.append(f"[color=7ee0a0]{APP_NAME} готова.[/color]")
+            hello = f"Привет! Я Ёсиока v{VERSION} 🌼"
+            if not platform.get_api_key():
+                hello += "\n\n⚠ Нет ключа Gemini. Напиши: GEMINI твой_ключ"
+            self.add(APP_NAME, hello, is_user=False)
             return root
 
-        def _update_label_size(self, instance, size):
-            instance.size = (max(1, self.scroll.width - 20), size[1])
+        def add(self, who, text, is_user=False):
+            bubble = Bubble(text, is_user=is_user)
+            bubble.width = min(Window.width - dp(40), dp(420))
+            line = BoxLayout(size_hint_y=None, padding=[dp(8), dp(4)])
+            line.bind(minimum_height=line.setter('height'))
+            spacer = Widget(size_hint_x=1)
+            if is_user:
+                line.add_widget(spacer); line.add_widget(bubble)
+            else:
+                line.add_widget(bubble); line.add_widget(spacer)
+            self.chat_box.add_widget(line)
+            Clock.schedule_once(lambda dt: self.scroll.scroll_to(line), 0.15)
 
-        def append(self, message):
-            self.lines.append(message)
-            self.chat_label.text = "\n\n".join(self.lines[-80:])
-            Clock.schedule_once(
-                lambda dt: self.scroll.scroll_to(
-                    self.chat_label, padding=10, animate=True
-                ),
-                0.05,
-            )
-
-        def send(self, *_):
+        def on_send(self):
             user_text = self.input.text.strip()
+            self.input.text = ""
+            Clock.schedule_once(lambda dt: setattr(self.input, "focus", True), 0.1)
             if not user_text:
                 return
-            self.input.text = ""
-            self.append(f"[color=9ad0ff]Ты:[/color] {user_text}")
-            self.append("[color=888888]Ёсиока думает...[/color]")
-            threading.Thread(
-                target=self.work,
-                args=(user_text,),
-                daemon=True,
-            ).start()
+            self.add("Ты", user_text, is_user=True)
+            self.add("Ёсиока", "Ёсиока думает...", is_user=False)
+            threading.Thread(target=self.work, args=(user_text,), daemon=True).start()
 
         def work(self, user_text):
             answer, should_exit = bot.handle(user_text)
-            Clock.schedule_once(
-                lambda dt: self.show_answer(answer, should_exit)
-            )
+            Clock.schedule_once(lambda dt: self.show_answer(answer, should_exit))
 
         def show_answer(self, answer, should_exit):
-            if self.lines and self.lines[-1] == "[color=888888]Ёсиока думает...[/color]":
-                self.lines.pop()
-            self.append(f"[color=7ee0a0]Ёсиока:[/color] {answer}")
+            # Удаляем "Ёсиока думает..."
+            if self.chat_box.children:
+                last_line = self.chat_box.children[-1]
+                if last_line.children:
+                    last_bubble = last_line.children[-1]
+                    if hasattr(last_bubble, 'text') and last_bubble.text == "Ёсиока думает...":
+                        self.chat_box.remove_widget(last_line)
+            self.add(APP_NAME, answer, is_user=False)
             if bot.voice_enabled:
-                platform.speak(answer)
+                try:
+                    platform.speak(answer)
+                except Exception:
+                    pass
             if should_exit:
-                self.stop()
+                Clock.schedule_once(lambda dt: self.stop(), 1)
 
     YoshiokaApp().run()
 
